@@ -1,16 +1,25 @@
 """AIService 생성(프로세스 공용 회로차단기·잠금) + 상태 표시."""
 import streamlit as st
 
-from services.ai import AIService, CircuitBreaker, GeminiProvider
+from services.ai import AIService, CircuitBreaker, ClaudeProvider, GeminiProvider
 from services.config import get_bool, get_int, get_setting
 
 # 테스트에서 FakeProvider를 끼워 넣는 지점 (AppTest는 같은 프로세스에서 앱을 실행한다)
 PROVIDER_OVERRIDE = None
 
+# AI_PROVIDER → (제공자 클래스, 키 설정 이름, 모델 설정 접두사)
+PROVIDERS = {"gemini": (GeminiProvider, "GEMINI_API_KEY", "GEMINI_MODEL"),
+             "claude": (ClaudeProvider, "ANTHROPIC_API_KEY", "CLAUDE_MODEL")}
+
+
+def _kind() -> str:
+    kind = str(get_setting("AI_PROVIDER")).strip().lower()
+    return kind if kind in PROVIDERS else "gemini"
+
 
 @st.cache_resource
-def _provider(api_key: str):
-    return GeminiProvider(api_key)
+def _provider(kind: str, api_key: str):
+    return PROVIDERS[kind][0](api_key)
 
 
 @st.cache_resource
@@ -21,16 +30,19 @@ def _shared():
 
 def get_ai(store) -> AIService:
     breaker, locks = _shared()
+    kind = _kind()
+    _, key_name, model_prefix = PROVIDERS[kind]
     provider = PROVIDER_OVERRIDE
-    if provider is None and get_bool("ENABLE_AI") and get_setting("GEMINI_API_KEY"):
+    if provider is None and get_bool("ENABLE_AI") and get_setting(key_name):
         try:
-            provider = _provider(get_setting("GEMINI_API_KEY"))
+            provider = _provider(kind, get_setting(key_name))
         except Exception:
             provider = None
-    return AIService(provider, store, model_main=get_setting("GEMINI_MODEL_MAIN"),
-                     model_lite=get_setting("GEMINI_MODEL_LITE"), daily_budget=get_int("DAILY_AI_REQUEST_BUDGET"),
+    lite = get_setting(f"{model_prefix}_LITE")
+    return AIService(provider, store, model_main=get_setting(f"{model_prefix}_MAIN"),
+                     model_lite=lite, daily_budget=get_int("DAILY_AI_REQUEST_BUDGET"),
                      breaker=breaker, locks=locks,
-                     fallback_model=get_setting("GEMINI_MODEL_LITE") if get_bool("GEMINI_ALLOW_FALLBACK") else None)
+                     fallback_model=lite if get_bool("GEMINI_ALLOW_FALLBACK") else None)
 
 
 def status_text(ai: AIService) -> str:

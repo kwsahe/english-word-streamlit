@@ -1,7 +1,7 @@
-"""Gemini 무료 API 연동: 구조화 출력(Pydantic) · 캐시 · 일일 상한 · 재시도 · 회로차단 · 무AI 대체.
+"""AI 연동(Gemini 또는 Claude, AI_PROVIDER로 선택): 구조화 출력(Pydantic) · 캐시 · 일일 상한 · 재시도 · 회로차단 · 무AI 대체.
 
 원칙
-- 모델 ID는 설정값(GEMINI_MODEL_MAIN/LITE). 다른 모델로 몰래 바꾸지 않는다(유료 자동 전환 금지).
+- 모델 ID는 설정값(GEMINI_MODEL_* / CLAUDE_MODEL_*). 다른 모델로 몰래 바꾸지 않는다(유료 자동 전환 금지).
 - 응답은 JSON 스키마로 요청하고 Pydantic으로 다시 검증한다. 검증 실패 결과는 쓰지 않는다.
 - 필기 OCR에는 정답 단어를 알려주지 않는다(정답 쪽으로 '교정'되는 것을 막기 위해).
 - 개인정보(이메일·전체 학습 이력·인증 정보)는 프롬프트에 넣지 않는다.
@@ -104,10 +104,10 @@ class AIError(Exception):
         "disabled": "AI 기능이 꺼져 있거나 API 키가 없습니다. 일반 학습은 그대로 이용할 수 있어요.",
         "budget": "오늘의 AI 사용 한도에 도달했습니다. 내일 다시 이용하거나 AI 없이 학습하세요.",
         "circuit_open": "AI 요청이 연달아 실패해 잠시 쉬는 중입니다. 몇 분 뒤 다시 시도하세요.",
-        "rate_limited": "Gemini 무료 사용량 한도(요청 수)에 걸렸습니다. 잠시 후 다시 시도하세요.",
+        "rate_limited": "AI 사용량 한도(요청 수)에 걸렸습니다. 잠시 후 다시 시도하세요.",
         "timeout": "AI 응답이 너무 늦어 중단했습니다. 다시 시도하거나 직접 입력하세요.",
         "invalid": "AI 응답 형식이 올바르지 않아 사용하지 않았습니다. 다시 시도하세요.",
-        "model": "설정된 Gemini 모델을 쓸 수 없습니다. 관리자 설정(GEMINI_MODEL_*)을 확인하세요.",
+        "model": "설정된 AI 모델을 쓸 수 없습니다. 관리자 설정(GEMINI_MODEL_* / CLAUDE_MODEL_*)을 확인하세요.",
         "busy": "같은 AI 요청이 이미 진행 중입니다.",
         "error": "AI 응답을 가져오지 못했습니다. 잠시 후 다시 시도하세요.",
     }
@@ -152,6 +152,58 @@ class GeminiProvider:
     def list_models(self) -> list[str]:
         return [m.name.removeprefix("models/") for m in self._client.models.list()
                 if "generateContent" in (m.supported_actions or [])]
+
+
+class ClaudeProvider:
+    """Anthropic SDK(Claude) 호출만 담당. 오류는 AIError로 바꿔 올린다. 재시도는 AIService가 하므로 SDK 재시도는 끈다."""
+
+    def __init__(self, api_key: str, timeout_s: float = 40):
+        import anthropic
+        self._client = anthropic.Anthropic(api_key=api_key, timeout=timeout_s, max_retries=0)
+
+    def generate(self, *, model: str, prompt: str, schema: type[BaseModel],
+                 image_png: bytes | None = None) -> tuple[str, dict]:
+        import base64
+        from anthropic import transform_schema
+        content = [{"type": "text", "text": prompt}]
+        if image_png is not None:
+            content.insert(0, {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                           "data": base64.standard_b64encode(image_png).decode()}})
+        try:
+            resp = self._client.messages.create(
+                model=model, max_tokens=16000, messages=[{"role": "user", "content": content}],
+                # OCR은 기본 effort, 나머지 짧은 생성은 low (Haiku 5.5는 temperature 지정 불가)
+                output_config={"format": {"type": "json_schema", "schema": transform_schema(schema)},
+                               **({} if schema is OCRResult else {"effort": "low"})})
+        except Exception as exc:
+            raise _map_claude_error(exc) from None
+        if resp.stop_reason in ("refusal", "max_tokens"):
+            raise AIError("invalid", str(resp.stop_reason))
+        meta = {"tokens_in": resp.usage.input_tokens, "tokens_out": resp.usage.output_tokens}
+        return "".join(b.text for b in resp.content if b.type == "text"), meta
+
+    def list_models(self) -> list[str]:
+        return [m.id for m in self._client.models.list()]
+
+
+def _map_claude_error(exc) -> AIError:
+    import anthropic
+    if isinstance(exc, anthropic.APITimeoutError):
+        return AIError("timeout")
+    if isinstance(exc, anthropic.RateLimitError):
+        header = exc.response.headers.get("retry-after")
+        try:
+            return AIError("rate_limited", "429", float(header) if header else None)
+        except ValueError:
+            return AIError("rate_limited", "429")
+    if isinstance(exc, anthropic.NotFoundError) or (
+            isinstance(exc, anthropic.BadRequestError) and "model" in str(exc.message).lower()):
+        return AIError("model", str(exc.status_code))
+    if isinstance(exc, anthropic.APIStatusError):
+        if exc.status_code >= 500:
+            return AIError("error", f"server {exc.status_code}")
+        return AIError("error", f"client {exc.status_code}", retryable=False)
+    return AIError("error", type(exc).__name__)
 
 
 def _retry_after_seconds(exc) -> float | None:

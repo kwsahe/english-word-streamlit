@@ -4,6 +4,9 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 DEFAULTS = {
+    "AI_PROVIDER": "gemini",                       # "gemini" 또는 "claude"(유료, ANTHROPIC_API_KEY 필요)
+    "CLAUDE_MODEL_MAIN": "claude-haiku-5-5",
+    "CLAUDE_MODEL_LITE": "claude-haiku-5-5",       # MAIN과 같으면 보조 모델 전환은 자동으로 꺼짐
     "GEMINI_MODEL_MAIN": "gemini-3.6-flash",       # 필기 OCR, 문장 교정, TOEIC 문제
     "GEMINI_MODEL_LITE": "gemini-3.5-flash-lite",  # 예문, 자동완성, 비교표 등 저비용 텍스트
     "ENABLE_AI": "true",

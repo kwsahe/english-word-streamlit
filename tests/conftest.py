@@ -23,7 +23,7 @@ def data_copy(tmp_path, monkeypatch):
     monkeypatch.setenv("WORDLOOP_PROGRESS_PATH", str(progress))
     monkeypatch.setenv("WORDLOOP_DB_PATH", str(tmp_path / "wordloop.db"))
     # 실제 키·Supabase 설정이 테스트로 새어 들어오지 않게 한다.
-    for name in ("GEMINI_API_KEY", "SUPABASE_URL", "SUPABASE_ANON_KEY"):
+    for name in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY", "AI_PROVIDER", "SUPABASE_URL", "SUPABASE_ANON_KEY"):
         monkeypatch.delenv(name, raising=False)
     return tmp_path
 
