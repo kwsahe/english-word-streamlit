@@ -22,7 +22,7 @@ from services.config import utcnow
 SCHEMA_VERSION = 1
 PROMPT_VERSIONS = {
     "ocr": "ocr-v1", "example": "example-v1", "toeic": "toeic-v1", "autofill": "autofill-v1",
-    "coach": "coach-v1", "writing": "writing-v1", "confusable": "confusable-v1",
+    "coach": "coach-v1", "writing": "writing-v1", "confusable": "confusable-v1", "reading": "reading-v1",
 }
 MAX_PROMPT_CHARS = 12000
 MAX_TOEIC_BATCH = 20
@@ -96,6 +96,23 @@ class ConfusableRow(BaseModel):
 class ConfusableResult(BaseModel):
     rows: list[ConfusableRow] = Field(min_length=2, max_length=3)
     tip: str = Field(max_length=400)
+
+
+READING_COUNT = 5
+
+
+class ReadingItem(BaseModel):
+    target_word: str = Field(max_length=80)
+    part: str = Field(max_length=40)           # 예: "Part 5", "Part 7 이메일"
+    en: str = Field(min_length=10, max_length=400)
+    chunks_en: str = Field(max_length=600)     # 끊어 읽기: "The report / must be submitted / by Friday."
+    chunks_ko: str = Field(max_length=600)     # 덩어리별 직독직해: "그 보고서는 / 제출되어야 한다 / 금요일까지"
+    ko: str = Field(min_length=1, max_length=400)
+    tip: str = Field(max_length=400)           # 이 문장의 해석 포인트(구문)
+
+
+class DailyReading(BaseModel):
+    items: list[ReadingItem] = Field(min_length=READING_COUNT, max_length=READING_COUNT)
 
 
 # ───────────────────────── 오류 ─────────────────────────
@@ -523,6 +540,39 @@ class AIService:
                   f"{json.dumps(items, ensure_ascii=False)}")
         key = cache_key("confusable", items, self.model_lite)
         return self.call("confusable", ConfusableResult, prompt, model=self.model_lite, key=key)
+
+    def daily_reading(self, words: list[dict], day: str, cached_only: bool = False,
+                      fresh: bool = False) -> DailyReading | None:
+        """오늘의 토익 독해 5문장. 단어마다 1문장, 하루 1회 생성 후 캐시(같은 날·같은 단어면 재호출 없음)."""
+        items = [{"word": w["word"], "meaning": w["meaning"]} for w in words[:READING_COUNT]]
+        prompt = (
+            "당신은 한국인 토익 학습자를 위한 독해 강사입니다. 아래 단어마다 실제 TOEIC Part 5·6·7에 나올 법한 "
+            "비즈니스 영어 문장(회사 공지, 이메일, 회의, 출장, 고객 응대, 계약, 채용 등) 1개씩, 총 "
+            f"{READING_COUNT}문장을 입력 순서대로 만드세요.\n"
+            "규칙: 1) en: 15~30단어, 목표 단어를 그대로(또는 시제·수 변화형으로) 1번 사용. 관계사절·분사구·"
+            "수동태·to부정사·접속사 등 토익 빈출 구문을 문장마다 다르게 하나씩 넣을 것. "
+            "2) target_word: 입력 단어 철자 그대로. 3) part: 'Part 5', 'Part 6', 'Part 7 이메일' 처럼 어울리는 유형. "
+            "4) chunks_en: en을 의미 단위로 ' / '로 끊은 것(단어는 en과 동일). "
+            "5) chunks_ko: chunks_en의 각 덩어리를 같은 순서·같은 개수로 ' / '로 직독직해. "
+            "6) ko: 자연스러운 한국어 해석. 7) tip: 이 문장을 해석하는 핵심 요령을 한국어 1~2문장"
+            "(주어·본동사 위치, 구문 이름과 해석법).\n"
+            f"단어: {json.dumps(items, ensure_ascii=False)}")
+        key = cache_key("reading", [day, items], self.model_main)
+        if fresh:
+            self.store.cache_invalidate(key)
+
+        def validate(res: DailyReading):
+            expected = [i["word"].strip().lower() for i in items]
+            if [it.target_word.strip().lower() for it in res.items] != expected:
+                raise ValueError("목표 단어 순서가 다릅니다")
+            for it in res.items:
+                # 숙어("be responsible for")·변화형("submitted") 허용: 3글자 이상 토큰 중 하나의 어간이 문장에 있으면 통과
+                tokens = [t for t in re.findall(r"[a-z]+", it.target_word.lower()) if len(t) >= 3] or [it.target_word.lower()]
+                if not any(t[:max(3, len(t) - 2)] in it.en.lower() for t in tokens):
+                    raise ValueError(f"문장에 목표 단어가 없습니다: {it.target_word}")
+
+        return self.call("reading", DailyReading, prompt, model=self.model_main, key=key,
+                         ttl=timedelta(hours=36), validate=validate, cached_only=cached_only)
 
 
 def normalize_ws(text: str) -> str:

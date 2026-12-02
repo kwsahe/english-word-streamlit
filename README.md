@@ -55,8 +55,9 @@
   - 제출하면 AI가 **정답을 모른 채** 글자를 읽고, 사용자가 원본 미리보기를 보며 고친 값을 Python이 채점
   - AI 실패(429·타임아웃·키 없음) 시 필기는 그대로 두고 직접 입력 / 수동 채점
 - **🏠 오늘**: 기한 지남 → 지금 만기 → 새 단어 순 큐, 하루 목표량 설정, 예상 소요 시간, 반복 오답, 플래시카드·객관식·타이핑 빠른 복습, Again/Hard/Good/Easy 평가(정오답에 따라 추천만, 결정은 사용자)
+- **📖 오늘의 토익 독해 (하루 5문장)**: 날짜로 고른 단어 5개로 Haiku가 토익 Part 5·6·7 스타일 비즈니스 문장을 만들고, 문장마다 발음 듣기 → 직접 해석 → **해석 보기**(끊어 읽기·직독직해 표, 자연스러운 해석, 해석 포인트) 순서로 학습. '💡 토익 문장 해석하는 방법'(동사 찾기·의미 덩어리 끊기·직독직해·단골 구문·하루 10분 루틴) 안내 포함. 하루 1회 생성 후 캐시(약 $0.002/일), 목표 단어가 빠진 문장은 사용하지 않음
 - **☁️ 동기화**: 같은 계정으로 PC·태블릿 로그인, 저장 성공을 확인한 뒤에만 "저장됨" 표시, 실패 시 미전송 큐(이 브라우저에 보관, 새로고침해도 유지) + 재전송
-- **🤖 AI(Claude Haiku 5.5)**: 필기 OCR, AI 토익 문제(문항별 검증·실패 시 로컬 대체·신고), 예문, 단어 자동완성, 작문 교정, 헷갈린 단어 비교, 하루 1회 학습 코치. 모든 기능은 버튼을 눌렀을 때만 호출되고, 같은 요청은 캐시에서 답합니다.
+- **🤖 AI(Claude Haiku 5.5)**: 필기 OCR, AI 토익 문제(문항별 검증·실패 시 로컬 대체·신고), 토익 독해 5문장, 예문, 단어 자동완성, 작문 교정, 헷갈린 단어 비교, 하루 1회 학습 코치. 모든 기능은 버튼을 눌렀을 때만 호출되고, 같은 요청은 캐시에서 답합니다.
 - **기존 기능 유지**: 플래시카드, 4지선다/주관식/토익 빈칸 시험, 무한 시험, 단어장, 단어 CRUD, Excel 내보내기, 통계
 
 ## 4. 기술적 선택
@@ -130,7 +131,7 @@ app.py                      # 진입점: 기존 7개 탭 + 오늘/분석 연결
 components/handwriting/     # S펜 캔버스 (Components v2: JS/CSS)
 components/browser.py       # TTS 발음 버튼 · localStorage 읽기/쓰기 (Components v2)
 services/                   # ai · handwriting · study(FSRS) · store · sync · experiment · migrate · analytics · config
-views/                      # account(로그인·동기화) · handwriting · today · experiment · dashboard · data_tools · ai_ui
+views/                      # account(로그인·동기화) · handwriting · today · reading(토익 독해) · experiment · dashboard · data_tools · ai_ui
 supabase/migrations/        # 스키마 + GRANT + RLS + record_review RPC (되돌리기: supabase/rollback/)
 scripts/                    # gemini_smoke.py(Gemini 연결 확인) · seed_demo.py(합성 데모 데이터)
 tests/                      # pytest + tests/js (node:test)

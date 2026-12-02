@@ -80,6 +80,9 @@ def render(*, store, ai, words, on_legacy_result, legacy_wrong: set):
                                      {**_safe_settings(store), "goals": st.session_state.wl_goals})
             st.rerun()
 
+    from views import reading
+    reading.render(ai=ai, words=words, day=now.astimezone(tz).date().isoformat())
+
     st.divider()
     st.markdown("#### ⚡ 빠른 복습")
     st.caption("S펜으로 복습하려면 **✍️ 쓰기 연습** 탭 → '오늘 복습'을 고르세요. 같은 큐를 씁니다.")
